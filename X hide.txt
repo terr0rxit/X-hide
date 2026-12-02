@@ -1,0 +1,281 @@
+-- ============================================================
+-- X Hide v2 | Esconde tudo EXCETO scripts executados depois
+-- ============================================================
+
+local Players          = game:GetService("Players")
+local StarterGui       = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+local RunService       = game:GetService("RunService")
+
+local player    = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local SELF_NAME = "XHide"
+
+local C = {
+	bg     = Color3.fromRGB(10, 10, 10),
+	panel  = Color3.fromRGB(18, 18, 18),
+	border = Color3.fromRGB(45, 45, 45),
+	text   = Color3.fromRGB(225, 225, 225),
+	dim    = Color3.fromRGB(140, 140, 140),
+	green  = Color3.fromRGB(0, 170, 60),
+	off    = Color3.fromRGB(35, 35, 35),
+}
+
+local connections = {}
+local hiddenGuis   = {}
+local isHidden     = false
+
+-- ============================================================
+-- RASTREAMENTO: GUIs criadas DEPOIS do X Hide ficam protegidas
+-- ============================================================
+-- Snapshot inicial: tudo o que existe AGORA é "do jogo" (pode esconder)
+local baselineGuis = {}
+for _, gui in ipairs(playerGui:GetChildren()) do
+	if gui:IsA("ScreenGui") then
+		baselineGuis[gui] = true
+	end
+end
+
+-- Quando uma nova ScreenGui é criada, NÃO entra no baseline
+-- (ou seja: é de um script que você executou -> protegida)
+local function isProtected(gui)
+	if not gui or not gui:IsA("ScreenGui") then return true end
+	if gui.Name == SELF_NAME then return true end
+	-- Se NÃO estava no baseline = script executado depois = protegida
+	return not baselineGuis[gui]
+end
+
+-- ============================================================
+-- Utils
+-- ============================================================
+local function corner(p, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 6)
+	c.Parent = p
+	return c
+end
+
+local function stroke(p, color, thick)
+	local s = Instance.new("UIStroke")
+	s.Color = color or C.border
+	s.Thickness = thick or 1
+	s.Parent = p
+	return s
+end
+
+local function makeDraggable(frame, handle)
+	local dragging, dragStart, startPos = false, nil, nil
+	handle = handle or frame
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+	table.insert(connections, UserInputService.InputChanged:Connect(function(input)
+		if not dragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+			local d = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + d.X,
+				startPos.Y.Scale, startPos.Y.Offset + d.Y
+			)
+		end
+	end))
+	table.insert(connections, UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+end
+
+-- ============================================================
+-- Esconder / Mostrar
+-- ============================================================
+local function doHide()
+	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false) end)
+	hiddenGuis = {}
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		if gui:IsA("ScreenGui") and not isProtected(gui) then
+			table.insert(hiddenGuis, {
+				gui = gui,
+				enabled = gui.Enabled,
+				display = gui.DisplayOrder,
+			})
+			pcall(function() gui.Enabled = false end)
+		end
+	end
+	isHidden = true
+end
+
+local function doShow()
+	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true) end)
+	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true) end)
+	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
+	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true) end)
+	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, true) end)
+	for _, data in ipairs(hiddenGuis) do
+		if data.gui and data.gui.Parent then
+			pcall(function()
+				data.gui.Enabled = data.enabled
+				data.gui.DisplayOrder = data.display
+			end)
+		end
+	end
+	hiddenGuis = {}
+	isHidden = false
+end
+
+-- ============================================================
+-- GUI
+-- ============================================================
+local old = playerGui:FindFirstChild(SELF_NAME)
+if old then old:Destroy() end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = SELF_NAME
+sg.ResetOnSpawn = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.IgnoreGuiInset = true
+sg.DisplayOrder = 2147483647
+sg.Parent = playerGui
+
+-- Botão flutuante
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 76, 0, 30)
+toggleBtn.Position = UDim2.new(0, 14, 0.5, -15)
+toggleBtn.BackgroundColor3 = C.bg
+toggleBtn.Text = "X Hide"
+toggleBtn.Font = Enum.Font.GothamBlack
+toggleBtn.TextSize = 12
+toggleBtn.TextColor3 = C.text
+toggleBtn.AutoButtonColor = false
+toggleBtn.Parent = sg
+corner(toggleBtn, 7)
+stroke(toggleBtn, C.border, 1.2)
+makeDraggable(toggleBtn)
+
+-- Menu pequeno
+local menu = Instance.new("Frame")
+menu.Size = UDim2.new(0, 230, 0, 160)
+menu.Position = UDim2.new(0.5, -115, 0.5, -80)
+menu.BackgroundColor3 = C.bg
+menu.Visible = false
+menu.Parent = sg
+corner(menu, 10)
+stroke(menu, C.border, 1.5)
+
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 30)
+titleBar.BackgroundColor3 = C.panel
+titleBar.Parent = menu
+corner(titleBar, 10)
+local titleFix = Instance.new("Frame")
+titleFix.Size = UDim2.new(1, 0, 0.5, 0)
+titleFix.Position = UDim2.new(0, 0, 0.5, 0)
+titleFix.BackgroundColor3 = C.panel
+titleFix.BorderSizePixel = 0
+titleFix.Parent = titleBar
+
+local titleLbl = Instance.new("TextLabel")
+titleLbl.BackgroundTransparency = 1
+titleLbl.Size = UDim2.new(1, -20, 1, 0)
+titleLbl.Position = UDim2.new(0, 10, 0, 0)
+titleLbl.Text = "X Hide"
+titleLbl.Font = Enum.Font.GothamBlack
+titleLbl.TextSize = 13
+titleLbl.TextColor3 = C.text
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = titleBar
+
+makeDraggable(menu, titleBar)
+
+local infoLbl = Instance.new("TextLabel")
+infoLbl.BackgroundTransparency = 1
+infoLbl.Size = UDim2.new(1, -20, 0, 28)
+infoLbl.Position = UDim2.new(0, 10, 0, 36)
+infoLbl.Text = "Esconde o jogo. Scripts executados depois ficam protegidos."
+infoLbl.Font = Enum.Font.Gotham
+infoLbl.TextSize = 9
+infoLbl.TextColor3 = C.dim
+infoLbl.TextWrapped = true
+infoLbl.TextXAlignment = Enum.TextXAlignment.Left
+infoLbl.TextYAlignment = Enum.TextYAlignment.Top
+infoLbl.Parent = menu
+
+local actionBtn = Instance.new("TextButton")
+actionBtn.Size = UDim2.new(1, -20, 0, 46)
+actionBtn.Position = UDim2.new(0, 10, 0, 68)
+actionBtn.BackgroundColor3 = C.off
+actionBtn.Text = "Esconder Interface"
+actionBtn.Font = Enum.Font.GothamBold
+actionBtn.TextSize = 12
+actionBtn.TextColor3 = C.text
+actionBtn.AutoButtonColor = false
+actionBtn.Parent = menu
+corner(actionBtn, 8)
+local actionStroke = stroke(actionBtn, C.border, 1.2)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.BackgroundTransparency = 1
+statusLbl.Size = UDim2.new(1, -20, 0, 18)
+statusLbl.Position = UDim2.new(0, 10, 0, 126)
+statusLbl.Text = "Status: Visível"
+statusLbl.Font = Enum.Font.GothamMedium
+statusLbl.TextSize = 10
+statusLbl.TextColor3 = C.dim
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.Parent = menu
+
+-- ============================================================
+-- Visual
+-- ============================================================
+local function refreshVisual()
+	if isHidden then
+		actionBtn.Text = "Mostrar Interface"
+		actionBtn.BackgroundColor3 = C.green
+		actionStroke.Color = C.green
+		statusLbl.Text = "Status: OCULTA ✓"
+		statusLbl.TextColor3 = C.green
+	else
+		actionBtn.Text = "Esconder Interface"
+		actionBtn.BackgroundColor3 = C.off
+		actionStroke.Color = C.border
+		statusLbl.Text = "Status: Visível"
+		statusLbl.TextColor3 = C.dim
+	end
+end
+
+actionBtn.MouseButton1Click:Connect(function()
+	local ok, err = pcall(function()
+		if isHidden then doShow() else doHide() end
+	end)
+	if not ok then warn("[X Hide] " .. tostring(err)) end
+	refreshVisual()
+end)
+
+refreshVisual()
+
+-- Abrir/fechar
+local menuOpen = false
+toggleBtn.MouseButton1Click:Connect(function()
+	menuOpen = not menuOpen
+	menu.Visible = menuOpen
+	toggleBtn.Text = menuOpen and "X" or "X Hide"
+end)
+
+-- Limpeza
+sg:GetPropertyChangedSignal("Parent"):Connect(function()
+	if not sg.Parent then
+		for _, c in ipairs(connections) do
+			pcall(function() c:Disconnect() end)
+		end
+	end
+end)
+
+print("[X Hide v2] Carregado — scripts executados depois ficam protegidos")
